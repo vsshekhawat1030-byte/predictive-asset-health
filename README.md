@@ -1,3 +1,5 @@
+#Live Demo
+https://predictive-asset-health-jnaphcflvb5uskndmgdt9o.streamlit.app/
 # Predictive Health & Degradation Modeling for Industrial Assets
 
 End-to-end machine learning pipeline for estimating **Remaining Useful Life (RUL)** from multivariate industrial sensor logs, deployed as an interactive Streamlit web dashboard.
