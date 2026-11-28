@@ -1,4 +1,4 @@
-#Live Demo
+# Live Demo
 https://predictive-asset-health-jnaphcflvb5uskndmgdt9o.streamlit.app/
 # Predictive Health & Degradation Modeling for Industrial Assets
 
