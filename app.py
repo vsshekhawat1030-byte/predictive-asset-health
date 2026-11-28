@@ -1,9 +1,39 @@
+import os
 import joblib
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 import streamlit as st
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.model_selection import GroupShuffleSplit
 
 SENSOR_COLS = ["temp", "pressure", "vibration", "rpm"]
+
+
+def generate_sensor_data(n_assets: int = 50, seed: int = 42) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    records = []
+    for asset_id in range(1, n_assets + 1):
+        max_cycles = int(rng.integers(120, 220))
+        for cycle in range(1, max_cycles + 1):
+            rul = max_cycles - cycle
+            wear = (cycle / max_cycles) ** 2.2
+            temp = 600 + 45 * wear + rng.normal(0, 1.5)
+            pressure = 21.5 - 2.8 * wear + rng.normal(0, 0.12)
+            vibration = 0.25 + 1.4 * wear + rng.normal(0, 0.04)
+            rpm = 9000 - 320 * wear + rng.normal(0, 18)
+            records.append(
+                {
+                    "asset_id": asset_id,
+                    "cycle": cycle,
+                    "temp": round(float(temp), 2),
+                    "pressure": round(float(pressure), 3),
+                    "vibration": round(float(vibration), 4),
+                    "rpm": round(float(rpm), 1),
+                    "RUL": int(rul),
+                }
+            )
+    return pd.DataFrame(records)
 
 
 def engineer_features(data: pd.DataFrame, window: int = 5) -> pd.DataFrame:
@@ -21,9 +51,34 @@ def engineer_features(data: pd.DataFrame, window: int = 5) -> pd.DataFrame:
     return data
 
 
+@st.cache_data
+def load_sample_data() -> pd.DataFrame:
+    if os.path.exists("data/sensor_logs.csv"):
+        return pd.read_csv("data/sensor_logs.csv")
+    return generate_sensor_data()
+
+
 @st.cache_resource
-def load_artifact():
-    return joblib.load("models/best_model.pkl")
+def load_or_train_model():
+    if os.path.exists("models/best_model.pkl"):
+        return joblib.load("models/best_model.pkl")
+
+    df = load_sample_data()
+    df_feat = engineer_features(df)
+    feature_cols = [c for c in df_feat.columns if c not in {"asset_id", "cycle", "RUL"}]
+
+    X = df_feat[feature_cols]
+    y = df_feat["RUL"]
+    groups = df_feat["asset_id"]
+
+    gss = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
+    train_idx, _ = next(gss.split(X, y, groups))
+
+    model = RandomForestRegressor(
+        n_estimators=100, max_depth=12, random_state=42, n_jobs=-1
+    )
+    model.fit(X.iloc[train_idx], y.iloc[train_idx])
+    return {"model": model, "features": feature_cols}
 
 
 st.set_page_config(page_title="Predictive Asset Health Monitor", layout="wide")
@@ -32,7 +87,7 @@ st.markdown(
     "Upload multivariate sensor logs to estimate **Remaining Useful Life (RUL)** and monitor machinery degradation in real time."
 )
 
-artifact = load_artifact()
+artifact = load_or_train_model()
 model = artifact["model"]
 feature_cols = artifact["features"]
 
@@ -42,8 +97,8 @@ uploaded_file = st.sidebar.file_uploader("Upload Sensor CSV", type=["csv"])
 if uploaded_file is not None:
     df_raw = pd.read_csv(uploaded_file)
 else:
-    st.sidebar.info("Using bundled sample dataset (`data/sensor_logs.csv`).")
-    df_raw = pd.read_csv("data/sensor_logs.csv")
+    st.sidebar.info("Using bundled sample dataset (`sensor_logs.csv`).")
+    df_raw = load_sample_data()
 
 required_cols = {"asset_id", "cycle", "temp", "pressure", "vibration", "rpm"}
 if not required_cols.issubset(df_raw.columns):
